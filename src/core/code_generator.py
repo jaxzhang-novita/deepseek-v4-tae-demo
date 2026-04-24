@@ -7,8 +7,6 @@ import glob
 
 from src.utils.utils import extract_json
 from mllm_tools.utils import _prepare_text_inputs, _extract_code, _prepare_text_image_inputs
-from mllm_tools.gemini import GeminiWrapper
-from mllm_tools.vertex_ai import VertexAIWrapper
 from task_generator import (
     get_prompt_code_generation,
     get_prompt_fix_error,
@@ -415,7 +413,8 @@ class CodeGenerator:
         prompt = prompt_template.format(code=code)
         
         # Prepare input based on media type
-        if is_video and isinstance(self.scene_model, (GeminiWrapper, VertexAIWrapper)):
+        scene_model_name = getattr(self.scene_model, "model_name", "")
+        if is_video and scene_model_name.startswith(("gemini/", "vertex_ai/")):
             # For video with Gemini models
             messages = [
                 {"type": "text", "content": prompt},

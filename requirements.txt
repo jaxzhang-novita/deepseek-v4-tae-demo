@@ -3,6 +3,7 @@ azure-cognitiveservices-speech~=1.41.1
 cachetools~=5.5.0
 certifi~=2024.8.30
 charset-normalizer~=3.4.0
+chardet<6
 click~=8.1.7
 cloup~=3.0.5
 Cython~=3.0.11

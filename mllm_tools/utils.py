@@ -1,10 +1,11 @@
-from typing import Union, List, Dict, Any, Optional
+from typing import TYPE_CHECKING, Union, List, Dict, Any, Optional
 from PIL import Image
-import google.generativeai as genai
 import tempfile
 import os
-from .gemini import GeminiWrapper
-from .vertex_ai import VertexAIWrapper
+
+if TYPE_CHECKING:
+    from .gemini import GeminiWrapper
+    from .vertex_ai import VertexAIWrapper
 
 
 def _prepare_text_inputs(texts: List[str]) -> List[Dict[str, str]]:
@@ -129,6 +130,8 @@ def _upload_to_gemini(input, mime_type=None):
 
     See https://ai.google.dev/gemini-api/docs/prompting_with_media
     """
+    import google.generativeai as genai
+
     if isinstance(input, str):
         # Input is a file path
         file = genai.upload_file(input, mime_type=mime_type)
@@ -145,11 +148,13 @@ def _upload_to_gemini(input, mime_type=None):
     #print(f"Uploaded file '{file.display_name}' as: {file.uri}")
     return file
 
-def get_media_wrapper(model_name: str) -> Optional[Union[GeminiWrapper, VertexAIWrapper]]:
+def get_media_wrapper(model_name: str) -> Optional[Union["GeminiWrapper", "VertexAIWrapper"]]:
     """Get appropriate wrapper for media handling based on model name"""
     if model_name.startswith('gemini/'):
+        from .gemini import GeminiWrapper
         return GeminiWrapper(model_name=model_name.split('/')[-1])
     elif model_name.startswith('vertex_ai/'):
+        from .vertex_ai import VertexAIWrapper
         return VertexAIWrapper(model_name=model_name.split('/')[-1])
     return None
 

@@ -41,6 +41,12 @@ class LiteLLMWrapper:
 
         if self.verbose:
             os.environ['LITELLM_LOG'] = 'DEBUG'
+
+        if self.model_name.startswith("deepseek/"):
+            os.environ.setdefault("DEEPSEEK_API_BASE", "https://api.deepseek.com")
+            if os.getenv("DEEPSEEK_API_KEY"):
+                os.environ.setdefault("OPENAI_API_KEY", os.getenv("DEEPSEEK_API_KEY"))
+            os.environ.setdefault("OPENAI_API_BASE", os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com"))
         
         # Set langfuse callback only if enabled
         if use_langfuse:
@@ -95,14 +101,28 @@ class LiteLLMWrapper:
             print("No metadata provided, using empty metadata")
             metadata = {}
         metadata["trace_name"] = f"litellm-completion-{self.model_name}"
+        completion_model_name = self.model_name
+        completion_kwargs = {}
+        if self.model_name.startswith("deepseek/"):
+            completion_model_name = f"openai/{self.model_name.split('/', 1)[1]}"
+            completion_kwargs["api_base"] = os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com")
+            completion_kwargs["api_key"] = os.getenv("DEEPSEEK_API_KEY") or os.getenv("OPENAI_API_KEY")
+            completion_kwargs["extra_body"] = {"reasoning_effort": os.getenv("DEEPSEEK_REASONING_EFFORT", "high")}
+            completion_kwargs["timeout"] = 300
         # Convert messages to LiteLLM format
         formatted_messages = []
         for msg in messages:
             if msg["type"] == "text":
-                formatted_messages.append({
-                    "role": "user",
-                    "content": [{"type": "text", "text": msg["content"]}]
-                })
+                if self.model_name.startswith("deepseek/"):
+                    formatted_messages.append({
+                        "role": "user",
+                        "content": msg["content"]
+                    })
+                else:
+                    formatted_messages.append({
+                        "role": "user",
+                        "content": [{"type": "text", "text": msg["content"]}]
+                    })
             elif msg["type"] in ["image", "audio", "video"]:
                 # Check if content is a local file path or PIL Image
                 if isinstance(msg["content"], Image.Image) or os.path.isfile(msg["content"]):
@@ -152,42 +172,55 @@ class LiteLLMWrapper:
                     raise ValueError("Only support Gemini and Gpt for Multimodal capability now")
 
         try:
+            if self.model_name.startswith("deepseek/"):
+                print(f"Calling {self.model_name} with thinking mode enabled...", flush=True)
             # if it's openai o series model, set temperature to None and reasoning_effort to "medium"
             if (re.match(r"^o\d+.*$", self.model_name) or re.match(r"^openai/o.*$", self.model_name)):
                 self.temperature = None
                 self.reasoning_effort = "medium"
                 response = completion(
-                    model=self.model_name,
+                    model=completion_model_name,
                     messages=formatted_messages,
                     temperature=self.temperature,
                     reasoning_effort=self.reasoning_effort,
                     metadata=metadata,
-                    max_retries=99
+                    max_retries=3,
+                    **completion_kwargs
                 )
             else:
                 response = completion(
-                    model=self.model_name,
+                    model=completion_model_name,
                     messages=formatted_messages,
                     temperature=self.temperature,
                     metadata=metadata,
-                    max_retries=99
+                    max_retries=3,
+                    **completion_kwargs
                 )
             if self.print_cost:
                 # pass your response from completion to completion_cost
-                cost = completion_cost(completion_response=response)
-                formatted_string = f"Cost: ${float(cost):.10f}"
-                # print(formatted_string)
-                self.accumulated_cost += cost
-                print(f"Accumulated Cost: ${self.accumulated_cost:.10f}")
+                try:
+                    cost = completion_cost(completion_response=response)
+                    formatted_string = f"Cost: ${float(cost):.10f}"
+                    # print(formatted_string)
+                    self.accumulated_cost += cost
+                    print(f"Accumulated Cost: ${self.accumulated_cost:.10f}")
+                except Exception as cost_error:
+                    if self.verbose:
+                        print(f"Skipping cost calculation for {self.model_name}: {cost_error}")
                 
-            content = response.choices[0].message.content
+            message = response.choices[0].message
+            content = message.content
+            if content is None:
+                content = getattr(message, "reasoning_content", None)
+                if content is None:
+                    provider_fields = getattr(message, "provider_specific_fields", None) or {}
+                    content = provider_fields.get("reasoning_content")
             if content is None:
                 print(f"Got null response from model. Full response: {response}")
             return content
         
         except Exception as e:
-            print(f"Error in model completion: {e}")
-            return str(e)
+            raise RuntimeError(f"Error in model completion for {self.model_name}: {e}") from e
         
 if __name__ == "__main__":
     pass

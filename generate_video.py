@@ -311,9 +311,15 @@ class VideoGenerator:
 
         # Create tasks for each scene
         tasks = []
-        for i, implementation_plan in enumerate(implementation_plans):
+        for i, implementation_plan_item in enumerate(implementation_plans):
+            if isinstance(implementation_plan_item, tuple):
+                scene_num, implementation_plan = implementation_plan_item
+            else:
+                scene_num = i + 1
+                implementation_plan = implementation_plan_item
+
             # Try to load scene trace id, or generate new one if it doesn't exist
-            scene_dir = os.path.join(self.output_dir, file_prefix, f"scene{i+1}")
+            scene_dir = os.path.join(self.output_dir, file_prefix, f"scene{scene_num}")
             subplan_dir = os.path.join(scene_dir, "subplans")
             os.makedirs(subplan_dir, exist_ok=True)  # Create directories if they don't exist
             
@@ -326,7 +332,7 @@ class VideoGenerator:
                 with open(scene_trace_id_path, 'w') as f:
                     f.write(scene_trace_id)
 
-            task = self.process_scene(i, scene_outline, implementation_plan, topic, description, max_retries, file_prefix, session_id, scene_trace_id)
+            task = self.process_scene(scene_num - 1, scene_outline, implementation_plan, topic, description, max_retries, file_prefix, session_id, scene_trace_id)
             tasks.append(task)
 
         # Execute all tasks concurrently
@@ -576,9 +582,7 @@ class VideoGenerator:
             scene_plans = [(scene_num, plan) for scene_num, plan in scenes_to_process]
             # Sort by scene number to ensure correct order
             scene_plans.sort(key=lambda x: x[0])
-            # Extract just the plans in the correct order
-            filtered_implementation_plans = [plan for _, plan in scene_plans]
-            await self.render_video_fix_code(topic, description, scene_outline, filtered_implementation_plans,
+            await self.render_video_fix_code(topic, description, scene_outline, scene_plans,
                                            max_retries=max_retries, session_id=session_id)
         
         if not args.only_render:  # Skip video combination in only_render mode

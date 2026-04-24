@@ -11,8 +11,6 @@ from src.core.parse_video import (
     get_images_from_video,
     image_with_most_non_black_space
 )
-from mllm_tools.vertex_ai import VertexAIWrapper
-from mllm_tools.gemini import GeminiWrapper
 
 class VideoRenderer:
     """Class for rendering and combining Manim animation videos."""
@@ -28,6 +26,23 @@ class VideoRenderer:
         self.output_dir = output_dir
         self.print_response = print_response
         self.use_visual_fix_code = use_visual_fix_code
+
+    def _manim_env(self):
+        env = os.environ.copy()
+        env["PYTHONWARNINGS"] = "ignore::UserWarning"
+        return env
+
+    def _validate_scene_class(self, file_path: str, curr_scene: int):
+        expected = f"Scene{curr_scene}"
+        with open(file_path, "r") as f:
+            source = f.read()
+        scene_classes = re.findall(r"^\s*class\s+(Scene\d+)\b", source, flags=re.MULTILINE)
+        if expected not in scene_classes:
+            found = ", ".join(scene_classes) if scene_classes else "none"
+            raise ValueError(
+                f"Generated code for scene {curr_scene} must define class {expected}. "
+                f"Found scene classes: {found}. Keep the requested scene number unchanged."
+            )
 
     async def render_scene(self, code: str, file_prefix: str, curr_scene: int, curr_version: int, code_dir: str, media_dir: str, max_retries: int = 3, use_visual_fix_code=False, visual_self_reflection_func=None, banned_reasonings=None, scene_trace_id=None, topic=None, session_id=None):
         """Render a single scene and handle error retries and visual fixes.
@@ -55,11 +70,13 @@ class VideoRenderer:
             try:
                 # Execute manim in a thread to prevent blocking
                 file_path = os.path.join(code_dir, f"{file_prefix}_scene{curr_scene}_v{curr_version}.py")
+                self._validate_scene_class(file_path, curr_scene)
                 result = await asyncio.to_thread(
                     subprocess.run,
-                    ["manim", "-qh", file_path, "--media_dir", media_dir, "--progress_bar", "none"],
+                    [sys.executable, "-m", "manim", "-qh", file_path, f"Scene{curr_scene}", "--media_dir", media_dir, "--progress_bar", "none"],
                     capture_output=True,
-                    text=True
+                    text=True,
+                    env=self._manim_env()
                 )
 
                 # if result.returncode != 0, it means that the code is not rendered successfully
@@ -154,10 +171,10 @@ class VideoRenderer:
                 try:
                     media_dir = os.path.join(self.output_dir, file_prefix, "media")
                     result = subprocess.run(
-                        f"manim -qh {file_path} --media_dir {media_dir}",
-                        shell=True,
+                        [sys.executable, "-m", "manim", "-qh", file_path, "--media_dir", media_dir],
                         capture_output=True,
-                        text=True
+                        text=True,
+                        env=self._manim_env()
                     )
                     if result.returncode != 0:
                         raise Exception(result.stderr)
@@ -259,7 +276,8 @@ class VideoRenderer:
             video_found = False
             subtitles_found = False
             for filename in os.listdir(os.path.join(folder, "1080p60")):
-                if filename.endswith('.mp4'):
+                expected_video = f"Scene{scene_num}.mp4"
+                if filename == expected_video:
                     scene_videos.append(os.path.join(folder, "1080p60", filename))
                     video_found = True
                 elif filename.endswith('.srt'):
