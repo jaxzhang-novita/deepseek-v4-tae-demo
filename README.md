@@ -14,6 +14,10 @@ This repo contains the codebase for our paper [TheoremExplainAgent: Towards Vide
 
 **ACL 2025 main** (Oral)
 
+## DeepSeek V4 Demo
+
+This fork includes a one-command DeepSeek V4 Pro demo workflow. See [DeepSeek V4 TEA Demo: Test And Recording Guide](docs/demo_test_and_recording_guide.md).
+
 ## Introduction
 TheoremExplainAgent is an AI system that generates long-form Manim videos to visually explain theorems, proving its deep understanding while uncovering reasoning flaws that text alone often hides.
 
